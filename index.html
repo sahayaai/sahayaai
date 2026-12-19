@@ -4,47 +4,33 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sahaya AI</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: Arial, sans-serif;
-      background: #0f172a;
-      color: white;
-    }
-    nav {
-      background: #1e293b;
-      padding: 14px;
-      text-align: center;
-      position: sticky;
-      top: 0;
-    }
-    nav a {
-      color: #38bdf8;
-      text-decoration: none;
-      margin: 0 8px;
-      font-size: 15px;
-    }
-    section {
-      padding: 50px 20px;
-      text-align: center;
-    }
+    body { font-family: Arial, sans-serif; background: #0f172a; color: white; }
+    nav { background: #1e293b; padding: 14px; text-align: center; position: sticky; top: 0; z-index: 10; }
+    nav a { color: #38bdf8; text-decoration: none; margin: 0 6px; font-size: 14px; }
+    section { padding: 40px 15px; text-align: center; }
     h1 { color: #38bdf8; font-size: 30px; margin-bottom: 10px; }
     h2 { color: #38bdf8; margin-bottom: 10px; }
-    p { font-size: 17px; color: #cbd5e1; }
-    .card {
-      background: #1e293b;
-      border-radius: 12px;
-      padding: 20px;
-      margin: 15px auto;
-      max-width: 400px;
-    }
-    table { color: white; font-size: 14px; }
+    p { font-size: 16px; color: #cbd5e1; margin: 6px 0; }
+    .card { background: #1e293b; border-radius: 12px; padding: 18px; margin: 15px auto; max-width: 600px; }
+    input, select, textarea, button { font-size: 15px; padding: 10px; margin: 5px 3px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: white; max-width: 100%; }
+    textarea { width: 100%; min-height: 90px; }
+    button { background: #0284c7; border: none; cursor: pointer; }
+    button.red { background: #dc2626; }
+    button.green { background: #16a34a; }
+    table { color: white; font-size: 14px; margin: auto; border-collapse: collapse; }
+    th, td { border: 1px solid #475569; padding: 6px 10px; }
+    .box { overflow-x: auto; margin-top: 12px; }
+    .out { background: #0f172a; border-radius: 8px; padding: 12px; margin-top: 10px; text-align: left; min-height: 50px; }
   </style>
 </head>
 <body>
   <nav>
     <a href="#home">Home</a>
     <a href="#data">Data</a>
+    <a href="#entry">Entry</a>
     <a href="#translate">Translate</a>
     <a href="#chat">Chat</a>
   </nav>
@@ -54,19 +40,55 @@
     <p>Your all-in-one AI helper</p>
   </section>
 
+  <!-- DATA ANALYTICS + CHARTS -->
   <section id="data">
     <h2>Data Analytics</h2>
     <div class="card">
       <p>Upload a CSV file</p>
       <input type="file" id="csvFile" accept=".csv">
-      <div id="summary" style="margin-top:15px;"></div>
-      <div id="tableWrap" style="margin-top:15px; overflow-x:auto;"></div>
+      <div id="summary"></div>
+      <div id="chartControls" style="display:none; margin-top:12px;">
+        <p>Chart column:</p>
+        <select id="colSelect"></select>
+        <select id="chartType">
+          <option value="bar">Bar</option>
+          <option value="line">Line</option>
+          <option value="pie">Pie</option>
+        </select>
+        <button id="drawBtn">Draw chart</button>
+        <canvas id="myChart" style="margin-top:12px;"></canvas>
+      </div>
+      <div id="tableWrap" class="box"></div>
     </div>
   </section>
 
+  <!-- DATA ENTRY -->
+  <section id="entry">
+    <h2>Data Entry</h2>
+    <div class="card">
+      <p>1. Column names (comma tho):</p>
+      <input id="colNames" placeholder="Name,Age,City" style="width:100%">
+      <button id="makeForm">Create form</button>
+      <div id="formArea"></div>
+      <div id="entryTable" class="box"></div>
+      <div id="entryBtns" style="display:none">
+        <button class="green" id="dlBtn">Download CSV</button>
+        <button class="red" id="clearBtn">Clear all</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TRANSLATE -->
   <section id="translate">
     <h2>Translate</h2>
-    <div class="card"><p>Translate between all languages. Coming soon...</p></div>
+    <div class="card">
+      <select id="fromLang"></select>
+      <select id="toLang"></select>
+      <textarea id="srcText" placeholder="Ikkada text rayandi..."></textarea>
+      <button id="trBtn">Translate</button>
+      <div class="out" id="trOut">Result ikkada vastundi</div>
+      <p style="font-size:12px">Free service (MyMemory). Rojuki limit untundi.</p>
+    </div>
   </section>
 
   <section id="chat">
@@ -75,46 +97,173 @@
   </section>
 
   <script>
+    function esc(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    /* ---------- CSV + CHART ---------- */
+    let head = [], body = [], chartObj = null;
+
     document.getElementById("csvFile").addEventListener("change", function (e) {
       const file = e.target.files[0];
       const out = document.getElementById("summary");
       if (!file) { out.innerHTML = "<p>No file selected</p>"; return; }
-      out.innerHTML = "<p>Reading " + file.name + "...</p>";
-
+      out.innerHTML = "<p>Reading " + esc(file.name) + "...</p>";
       const reader = new FileReader();
-      reader.onerror = function () {
-        out.innerHTML = "<p style='color:#f87171'>Could not read the file</p>";
-      };
+      reader.onerror = function () { out.innerHTML = "<p style='color:#f87171'>Could not read file</p>"; };
       reader.onload = function () {
         try {
           const lines = reader.result.replace(/\r/g, "").trim().split("\n");
           const rows = lines.map(r => r.split(",").map(c => c.trim()));
-          const head = rows[0];
-          const body = rows.slice(1);
+          head = rows[0];
+          body = rows.slice(1);
 
           let summary = "<p>Rows: " + body.length + " | Columns: " + head.length + "</p>";
+          const sel = document.getElementById("colSelect");
+          sel.innerHTML = "";
           head.forEach((name, i) => {
             const nums = body.map(r => parseFloat(r[i])).filter(n => !isNaN(n));
             if (nums.length > 0) {
               const sum = nums.reduce((a, b) => a + b, 0);
-              summary += "<p><b>" + name + "</b>: avg " + (sum / nums.length).toFixed(2) +
+              summary += "<p><b>" + esc(name) + "</b>: avg " + (sum / nums.length).toFixed(2) +
                 ", min " + Math.min(...nums) + ", max " + Math.max(...nums) + "</p>";
+              const o = document.createElement("option");
+              o.value = i; o.textContent = name;
+              sel.appendChild(o);
             }
           });
           out.innerHTML = summary;
+          document.getElementById("chartControls").style.display = sel.options.length ? "block" : "none";
 
-          let table = "<table border='1' cellpadding='6' style='margin:auto;border-collapse:collapse;'><tr>" +
-            head.map(h => "<th>" + h + "</th>").join("") + "</tr>";
+          let table = "<table><tr>" + head.map(h => "<th>" + esc(h) + "</th>").join("") + "</tr>";
           body.slice(0, 20).forEach(r => {
-            table += "<tr>" + r.map(c => "<td>" + c + "</td>").join("") + "</tr>";
+            table += "<tr>" + r.map(c => "<td>" + esc(c) + "</td>").join("") + "</tr>";
           });
           table += "</table>";
           document.getElementById("tableWrap").innerHTML = table;
         } catch (err) {
-          out.innerHTML = "<p style='color:#f87171'>Error: " + err.message + "</p>";
+          out.innerHTML = "<p style='color:#f87171'>Error: " + esc(err.message) + "</p>";
         }
       };
       reader.readAsText(file);
+    });
+
+    document.getElementById("drawBtn").addEventListener("click", function () {
+      if (typeof Chart === "undefined") { alert("Chart library load avvaledu. Internet check cheyandi."); return; }
+      const col = parseInt(document.getElementById("colSelect").value);
+      const type = document.getElementById("chartType").value;
+      const labels = body.map(r => r[0]);
+      const values = body.map(r => parseFloat(r[col]));
+      if (chartObj) chartObj.destroy();
+      chartObj = new Chart(document.getElementById("myChart"), {
+        type: type,
+        data: {
+          labels: labels,
+          datasets: [{
+            label: head[col],
+            data: values,
+            backgroundColor: ["#38bdf8","#34d399","#fbbf24","#f87171","#a78bfa","#fb923c","#2dd4bf","#f472b6"],
+            borderColor: "#38bdf8"
+          }]
+        },
+        options: { plugins: { legend: { labels: { color: "white" } } },
+          scales: type === "pie" ? {} : { x: { ticks: { color: "white" } }, y: { ticks: { color: "white" } } } }
+      });
+    });
+
+    /* ---------- DATA ENTRY ---------- */
+    let eCols = [], eRows = [];
+    try {
+      eCols = JSON.parse(localStorage.getItem("eCols") || "[]");
+      eRows = JSON.parse(localStorage.getItem("eRows") || "[]");
+    } catch (e) {}
+
+    function saveEntry() {
+      try {
+        localStorage.setItem("eCols", JSON.stringify(eCols));
+        localStorage.setItem("eRows", JSON.stringify(eRows));
+      } catch (e) {}
+    }
+
+    function renderEntry() {
+      const area = document.getElementById("formArea");
+      if (eCols.length === 0) { area.innerHTML = ""; document.getElementById("entryTable").innerHTML = ""; document.getElementById("entryBtns").style.display = "none"; return; }
+      area.innerHTML = "<p>2. Data enter cheyandi:</p>" +
+        eCols.map((c, i) => "<input id='ef" + i + "' placeholder='" + esc(c) + "'>").join("") +
+        "<br><button id='addRow'>Add row</button>";
+      document.getElementById("addRow").onclick = function () {
+        const row = eCols.map((c, i) => document.getElementById("ef" + i).value.trim());
+        if (row.every(v => v === "")) return;
+        eRows.push(row);
+        saveEntry();
+        renderEntry();
+      };
+      let t = "<table><tr>" + eCols.map(c => "<th>" + esc(c) + "</th>").join("") + "<th></th></tr>";
+      eRows.forEach((r, idx) => {
+        t += "<tr>" + r.map(c => "<td>" + esc(c) + "</td>").join("") +
+          "<td><button class='red' onclick='delRow(" + idx + ")'>X</button></td></tr>";
+      });
+      t += "</table>";
+      document.getElementById("entryTable").innerHTML = t;
+      document.getElementById("entryBtns").style.display = "block";
+    }
+
+    function delRow(i) { eRows.splice(i, 1); saveEntry(); renderEntry(); }
+
+    document.getElementById("makeForm").addEventListener("click", function () {
+      const names = document.getElementById("colNames").value.split(",").map(s => s.trim()).filter(Boolean);
+      if (names.length === 0) { alert("Column names rayandi"); return; }
+      eCols = names; eRows = [];
+      saveEntry(); renderEntry();
+    });
+
+    document.getElementById("dlBtn").addEventListener("click", function () {
+      const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+      const csv = [eCols.map(q).join(",")].concat(eRows.map(r => r.map(q).join(","))).join("\n");
+      const blob = new Blob([csv], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "data.csv";
+      a.click();
+    });
+
+    document.getElementById("clearBtn").addEventListener("click", function () {
+      if (confirm("Anni rows delete cheyyala?")) { eRows = []; saveEntry(); renderEntry(); }
+    });
+
+    renderEntry();
+
+    /* ---------- TRANSLATE ---------- */
+    const langs = {
+      en: "English", te: "Telugu", hi: "Hindi", ta: "Tamil", kn: "Kannada", ml: "Malayalam",
+      mr: "Marathi", bn: "Bengali", gu: "Gujarati", pa: "Punjabi", ur: "Urdu",
+      fr: "French", de: "German", es: "Spanish", ar: "Arabic", ja: "Japanese",
+      ko: "Korean", "zh-CN": "Chinese", ru: "Russian"
+    };
+    const fromSel = document.getElementById("fromLang");
+    const toSel = document.getElementById("toLang");
+    Object.keys(langs).forEach(k => {
+      fromSel.add(new Option(langs[k], k));
+      toSel.add(new Option(langs[k], k));
+    });
+    fromSel.value = "en";
+    toSel.value = "te";
+
+    document.getElementById("trBtn").addEventListener("click", async function () {
+      const text = document.getElementById("srcText").value.trim();
+      const out = document.getElementById("trOut");
+      if (!text) { out.textContent = "Text rayandi"; return; }
+      if (fromSel.value === toSel.value) { out.textContent = text; return; }
+      out.textContent = "Translating...";
+      try {
+        const url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) +
+          "&langpair=" + fromSel.value + "|" + toSel.value;
+        const res = await fetch(url);
+        const data = await res.json();
+        out.textContent = data.responseData.translatedText || "No result";
+      } catch (err) {
+        out.textContent = "Error: translate avvaledu. Internet / limit check cheyandi.";
+      }
     });
   </script>
 </body>
