@@ -38,6 +38,7 @@
       margin: 15px auto;
       max-width: 400px;
     }
+    table { color: white; font-size: 14px; }
   </style>
 </head>
 <body>
@@ -55,7 +56,12 @@
 
   <section id="data">
     <h2>Data Analytics</h2>
-    <div class="card"><p>Upload CSV / Excel and see charts. Coming soon...</p></div>
+    <div class="card">
+      <p>Upload a CSV file</p>
+      <input type="file" id="csvFile" accept=".csv">
+      <div id="summary" style="margin-top:15px;"></div>
+      <div id="tableWrap" style="margin-top:15px; overflow-x:auto;"></div>
+    </div>
   </section>
 
   <section id="translate">
@@ -67,5 +73,18 @@
     <h2>Chat</h2>
     <div class="card"><p>Talk with AI in any language. Coming soon...</p></div>
   </section>
-</body>
-</html>
+
+  <script>
+    document.getElementById("csvFile").addEventListener("change", function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function () {
+        const rows = reader.result.trim().split("\n").map(r => r.split(","));
+        const head = rows[0];
+        const body = rows.slice(1);
+
+        let summary = "<p>Rows: " + body.length + " | Columns: " + head.length + "</p>";
+        head.forEach((name, i) => {
+          const nums = body.map(r => parseFloat(r[i])).filter(n => !isNaN(n));
+          if (nums.length > 0) {
