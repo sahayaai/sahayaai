@@ -1,90 +1,43 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sahaya AI</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: Arial, sans-serif;
-      background: #0f172a;
-      color: white;
-    }
-    nav {
-      background: #1e293b;
-      padding: 14px;
-      text-align: center;
-      position: sticky;
-      top: 0;
-    }
-    nav a {
-      color: #38bdf8;
-      text-decoration: none;
-      margin: 0 8px;
-      font-size: 15px;
-    }
-    section {
-      padding: 50px 20px;
-      text-align: center;
-    }
-    h1 { color: #38bdf8; font-size: 30px; margin-bottom: 10px; }
-    h2 { color: #38bdf8; margin-bottom: 10px; }
-    p { font-size: 17px; color: #cbd5e1; }
-    .card {
-      background: #1e293b;
-      border-radius: 12px;
-      padding: 20px;
-      margin: 15px auto;
-      max-width: 400px;
-    }
-    table { color: white; font-size: 14px; }
-  </style>
-</head>
-<body>
-  <nav>
-    <a href="#home">Home</a>
-    <a href="#data">Data</a>
-    <a href="#translate">Translate</a>
-    <a href="#chat">Chat</a>
-  </nav>
-
-  <section id="home">
-    <h1>Welcome to Sahaya AI</h1>
-    <p>Your all-in-one AI helper</p>
-  </section>
-
-  <section id="data">
-    <h2>Data Analytics</h2>
-    <div class="card">
-      <p>Upload a CSV file</p>
-      <input type="file" id="csvFile" accept=".csv">
-      <div id="summary" style="margin-top:15px;"></div>
-      <div id="tableWrap" style="margin-top:15px; overflow-x:auto;"></div>
-    </div>
-  </section>
-
-  <section id="translate">
-    <h2>Translate</h2>
-    <div class="card"><p>Translate between all languages. Coming soon...</p></div>
-  </section>
-
-  <section id="chat">
-    <h2>Chat</h2>
-    <div class="card"><p>Talk with AI in any language. Coming soon...</p></div>
-  </section>
-
-  <script>
+<script>
     document.getElementById("csvFile").addEventListener("change", function (e) {
       const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = function () {
-        const rows = reader.result.trim().split("\n").map(r => r.split(","));
-        const head = rows[0];
-        const body = rows.slice(1);
+      const out = document.getElementById("summary");
+      if (!file) { out.innerHTML = "<p>No file selected</p>"; return; }
+      out.innerHTML = "<p>Reading " + file.name + "...</p>";
 
-        let summary = "<p>Rows: " + body.length + " | Columns: " + head.length + "</p>";
-        head.forEach((name, i) => {
-          const nums = body.map(r => parseFloat(r[i])).filter(n => !isNaN(n));
-          if (nums.length > 0) {
+      const reader = new FileReader();
+      reader.onerror = function () {
+        out.innerHTML = "<p style='color:#f87171'>Could not read the file</p>";
+      };
+      reader.onload = function () {
+        try {
+          const lines = reader.result.replace(/\r/g, "").trim().split("\n");
+          const rows = lines.map(r => r.split(",").map(c => c.trim()));
+          const head = rows[0];
+          const body = rows.slice(1);
+
+          let summary = "<p>Rows: " + body.length + " | Columns: " + head.length + "</p>";
+          head.forEach((name, i) => {
+            const nums = body.map(r => parseFloat(r[i])).filter(n => !isNaN(n));
+            if (nums.length > 0) {
+              const sum = nums.reduce((a, b) => a + b, 0);
+              summary += "<p><b>" + name + "</b>: avg " + (sum / nums.length).toFixed(2) +
+                ", min " + Math.min(...nums) + ", max " + Math.max(...nums) + "</p>";
+            }
+          });
+          out.innerHTML = summary;
+
+          let table = "<table border='1' cellpadding='6' style='margin:auto;border-collapse:collapse;'><tr>" +
+            head.map(h => "<th>" + h + "</th>").join("") + "</tr>";
+          body.slice(0, 20).forEach(r => {
+            table += "<tr>" + r.map(c => "<td>" + c + "</td>").join("") + "</tr>";
+          });
+          table += "</table>";
+          document.getElementById("tableWrap").innerHTML = table;
+        } catch (err) {
+          out.innerHTML = "<p style='color:#f87171'>Error: " + err.message + "</p>";
+        }
+      };
+      reader.readAsText(file);
+    });
+</script>
