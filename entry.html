@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Entry - Sahaya AI</title><link rel="stylesheet" href="style.css">
+</head><body>
+<nav><a href="index.html">Home</a><a href="analytics.html">Analytics</a><a class="on" href="entry.html">Entry</a><a href="translate.html">Translate</a><a href="chat.html">Chat</a></nav>
+<main>
+<h2>Data Entry</h2>
+<div class="card">
+  <p>1. Column names (comma tho):</p>
+  <input id="colNames" placeholder="Name,Age,City" style="width:100%">
+  <button id="makeForm">Create form</button>
+  <div id="formArea"></div>
+  <div id="entryTable" class="box"></div>
+  <div id="entryBtns" style="display:none">
+    <button class="green" id="dlBtn">Download CSV</button>
+    <button class="red" id="clearBtn">Clear all</button>
+  </div>
+  <p style="font-size:12px">Data mee phone browser lo save avutundi. Download CSV chesukunte safe.</p>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/'/g,"&#39;");
+let cols = [], rows = [];
+try { cols = JSON.parse(localStorage.getItem("eCols") || "[]"); rows = JSON.parse(localStorage.getItem("eRows") || "[]"); } catch (e) {}
+function save() { try { localStorage.setItem("eCols", JSON.stringify(cols)); localStorage.setItem("eRows", JSON.stringify(rows)); } catch (e) {} }
+
+function render() {
+  if (!cols.length) { $("formArea").innerHTML = ""; $("entryTable").innerHTML = ""; $("entryBtns").style.display = "none"; return; }
+  $("formArea").innerHTML = "<p>2. Data enter cheyandi:</p>" +
+    cols.map((c, i) => "<input id='ef" + i + "' placeholder='" + esc(c) + "'>").join("") + "<br><button id='addRow'>Add row</button>";
+  $("addRow").onclick = () => {
+    const r = cols.map((c, i) => $("ef" + i).value.trim());
+    if (r.every(v => v === "")) return;
+    rows.push(r); save(); render();
+  };
+  let t = "<table><tr>" + cols.map(c => "<th>" + esc(c) + "</th>").join("") + "<th></th></tr>";
+  rows.forEach((r, i) => t += "<tr>" + r.map(c => "<td>" + esc(c) + "</td>").join("") + "<td><button class='red' onclick='del(" + i + ")'>X</button></td></tr>");
+  $("entryTable").innerHTML = t + "</table>";
+  $("entryBtns").style.display = "block";
+}
+function del(i) { rows.splice(i, 1); save(); render(); }
+
+$("makeForm").onclick = () => {
+  const n = $("colNames").value.split(",").map(s => s.trim()).filter(Boolean);
+  if (!n.length) { alert("Column names rayandi"); return; }
+  cols = n; rows = []; save(); render();
+};
+$("dlBtn").onclick = () => {
+  const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const csv = [cols.map(q).join(",")].concat(rows.map(r => r.map(q).join(","))).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = "data.csv"; a.click();
+};
+$("clearBtn").onclick = () => { if (confirm("Anni rows delete cheyyala?")) { rows = []; save(); render(); } };
+render();
+</script>
+</body></html>
