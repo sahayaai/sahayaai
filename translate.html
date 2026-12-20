@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Translate - Sahaya AI</title><link rel="stylesheet" href="style.css">
+</head><body>
+<nav><a href="index.html">Home</a><a href="analytics.html">Analytics</a><a href="entry.html">Entry</a><a class="on" href="translate.html">Translate</a><a href="chat.html">Chat</a></nav>
+<main>
+<h2>Translate</h2>
+<div class="card">
+  <select id="fromLang"></select> <button id="swap">⇄</button> <select id="toLang"></select>
+  <textarea id="src" placeholder="Ikkada text rayandi..."></textarea>
+  <button id="go">Translate</button>
+  <div class="out" id="out">Result ikkada vastundi</div>
+  <p style="font-size:12px">Free service (MyMemory), rojuki limit untundi. Chinna sentences ki best.</p>
+</div>
+</main>
+<script>
+const langs = { en:"English", te:"Telugu", hi:"Hindi", ta:"Tamil", kn:"Kannada", ml:"Malayalam", mr:"Marathi", bn:"Bengali", gu:"Gujarati", pa:"Punjabi", ur:"Urdu", fr:"French", de:"German", es:"Spanish", ar:"Arabic", ja:"Japanese", ko:"Korean", "zh-CN":"Chinese", ru:"Russian" };
+const f = document.getElementById("fromLang"), t = document.getElementById("toLang");
+Object.keys(langs).forEach(k => { f.add(new Option(langs[k], k)); t.add(new Option(langs[k], k)); });
+f.value = "en"; t.value = "te";
+document.getElementById("swap").onclick = () => { const x = f.value; f.value = t.value; t.value = x; };
+document.getElementById("go").onclick = async () => {
+  const text = document.getElementById("src").value.trim(), out = document.getElementById("out");
+  if (!text) { out.textContent = "Text rayandi"; return; }
+  if (f.value === t.value) { out.textContent = text; return; }
+  out.textContent = "Translating...";
+  try {
+    const r = await fetch("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) + "&langpair=" + f.value + "|" + t.value);
+    const d = await r.json();
+    out.textContent = d.responseData.translatedText || "No result";
+  } catch (e) { out.textContent = "Error: translate avvaledu. Internet / limit check cheyandi."; }
+};
+</script>
+</body></html>
