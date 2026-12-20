@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Analytics - Sahaya AI</title><link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head><body>
+<nav><a href="index.html">Home</a><a class="on" href="analytics.html">Analytics</a><a href="entry.html">Entry</a><a href="translate.html">Translate</a><a href="chat.html">Chat</a></nav>
+<main>
+<h2>Data Analytics</h2>
+<div class="card">
+  <p>Upload CSV or Excel (.xlsx)</p>
+  <input type="file" id="file" accept=".csv,.xlsx,.xls">
+  <div id="info"></div>
+  <div id="tools" style="display:none">
+    <button id="clean">Clean data</button>
+    <button class="green" id="dl">Download CSV</button>
+    <p>Sort:</p>
+    <select id="sortCol"></select>
+    <button id="asc">A-Z / Low-High</button>
+    <button id="desc">Z-A / High-Low</button>
+    <p>Filter (text contains):</p>
+    <input id="filt" placeholder="search...">
+    <button id="filtBtn">Apply</button>
+    <button id="filtReset">Reset</button>
+  </div>
+</div>
+<div class="card" id="statsCard" style="display:none"><h2>Statistics</h2><div id="stats" class="box"></div></div>
+<div class="card" id="chartCard" style="display:none">
+  <h2>Chart</h2>
+  <select id="cType">
+    <option value="bar">Bar</option><option value="line">Line</option>
+    <option value="pie">Pie</option><option value="scatter">Scatter</option>
+    <option value="hist">Histogram</option>
+  </select><br>
+  <p>X (labels):</p><select id="cx"></select>
+  <p>Y (numbers):</p><select id="cy"></select><br>
+  <button id="draw">Draw chart</button>
+  <canvas id="cv" style="margin-top:12px"></canvas>
+</div>
+<div class="card" id="tblCard" style="display:none"><h2>Data (first 50 rows)</h2><div id="tbl" class="box"></div></div>
+</main>
+<script>
+let head = [], all = [], rows = [], chart = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const isNum = v => v !== "" && !isNaN(parseFloat(v)) && isFinite(v);
+
+function parseCSV(text) {
+  const out = []; let row = [], cur = "", q = false;
+  text = text.replace(/\r/g, "");
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i+1] === '"') { cur += '"'; i++; }
+      else if (c === '"') q = false;
+      else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(cur.trim()); cur = ""; }
+    else if (c === "\n") { row.push(cur.trim()); out.push(row); row = []; cur = ""; }
+    else cur += c;
+  }
+  if (cur !== "" || row.length) { row.push(cur.trim()); out.push(row); }
+  return out;
+}
+
+function load(matrix) {
+  matrix = matrix.filter(r => r.some(c => String(c).trim() !== ""));
+  head = matrix[0].map(String);
+  all = matrix.slice(1).map(r => head.map((_, i) => r[i] === undefined ? "" : String(r[i])));
+  rows = all.slice();
+  setup();
+}
+
+$("file").addEventListener("change", e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  $("info").innerHTML = "<p>Reading " + esc(f.name) + "...</p>";
+  const rd = new FileReader();
+  rd.onerror = () => $("info").innerHTML = "<p style='color:#f87171'>Could not read file</p>";
+  try {
+    if (/\.xlsx?$/i.test(f.name)) {
+      rd.onload = () => {
+        try {
+          const wb = XLSX.read(rd.result, { type: "array" });
+          load(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "" }));
+        } catch (err) { $("info").innerHTML = "<p style='color:#f87171'>Error: " + esc(err.message) + "</p>"; }
+      };
+      rd.readAsArrayBuffer(f);
+    } else {
+      rd.onload = () => {
+        try { load(parseCSV(rd.result)); }
+        catch (err) { $("info").innerHTML = "<p style='color:#f87171'>Error: " + esc(err.message) + "</p>"; }
+      };
+      rd.readAsText(f);
+    }
+  } catch (err) { $("info").innerHTML = "<p style='color:#f87171'>Error: " + esc(err.message) + "</p>"; }
+});
+
+function numCols() { return head.map((h, i) => i).filter(i => all.filter(r => isNum(r[i])).length > all.length / 2); }
+
+function setup() {
+  ["tools","statsCard","chartCard","tblCard"].forEach(id => $(id).style.display = "block");
+  ["sortCol","cx"].forEach(id => $(id).innerHTML = head.map((h, i) => "<option value='" + i + "'>" + esc(h) + "</option>").join(""));
+  $("cy").innerHTML = numCols().map(i => "<option value='" + i + "'>" + esc(head[i]) + "</option>").join("");
+  refresh();
+}
+
+function refresh() {
+  $("info").innerHTML = "<p>Rows: " + rows.length + " | Columns: " + head.length + "</p>";
+  renderStats(); renderTable();
+}
+
+function renderStats() {
+  let t = "<table><tr><th>Column</th><th>Count</th><th>Mean</th><th>Median</th><th>Min</th><th>Max</th><th>Std</th></tr>";
+  numCols().forEach(i => {
+    const n = rows.map(r => parseFloat(r[i])).filter(x => !isNaN(x)).sort((a, b) => a - b);
+    if (!n.length) return;
+    const mean = n.reduce((a, b) => a + b, 0) / n.length;
+    const mid = Math.floor(n.length / 2);
+    const med = n.length % 2 ? n[mid] : (n[mid - 1] + n[mid]) / 2;
+    const sd = Math.sqrt(n.reduce((a, b) => a + (b - mean) ** 2, 0) / n.length);
+    t += "<tr><td>" + esc(head[i]) + "</td><td>" + n.length + "</td><td>" + mean.toFixed(2) + "</td><td>" + med.toFixed(2) +
+      "</td><td>" + n[0] + "</td><td>" + n[n.length - 1] + "</td><td>" + sd.toFixed(2) + "</td></tr>";
+  });
+  $("stats").innerHTML = t + "</table>";
+}
+
+function renderTable() {
+  let t = "<table><tr>" + head.map(h => "<th>" + esc(h) + "</th>").join("") + "</tr>";
+  rows.slice(0, 50).forEach(r => t += "<tr>" + r.map(c => "<td>" + esc(c) + "</td>").join("") + "</tr>");
+  $("tbl").innerHTML = t + "</table>";
+}
+
+$("clean").onclick = () => {
+  const seen = new Set(); const before = rows.length;
+  rows = rows.filter(r => {
+    if (r.every(c => c === "")) return false;
+    const k = r.join("\u0001");
+    if (seen.has(k)) return false;
+    seen.add(k); return true;
+  });
+  all = rows.slice(); refresh();
+  alert("Removed " + (before - rows.length) + " empty/duplicate rows");
+};
+
+function sortBy(dir) {
+  const c = parseInt($("sortCol").value);
+  rows.sort((a, b) => {
+    const x = isNum(a[c]) && isNum(b[c]) ? parseFloat(a[c]) - parseFloat(b[c]) : String(a[c]).localeCompare(String(b[c]));
+    return x * dir;
+  });
+  renderTable();
+}
+$("asc").onclick = () => sortBy(1);
+$("desc").onclick = () => sortBy(-1);
+
+$("filtBtn").onclick = () => {
+  const q = $("filt").value.toLowerCase();
+  rows = all.filter(r => r.some(c => c.toLowerCase().includes(q)));
+  refresh();
+};
+$("filtReset").onclick = () => { $("filt").value = ""; rows = all.slice(); refresh(); };
+
+$("dl").onclick = () => {
+  const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const csv = [head.map(q).join(",")].concat(rows.map(r => r.map(q).join(","))).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = "cleaned.csv"; a.click();
+};
+
+$("draw").onclick = () => {
+  if (typeof Chart === "undefined") { alert("Chart library load avvaledu. Internet check cheyandi."); return; }
+  const type = $("cType").value, x = parseInt($("cx").value), y = parseInt($("cy").value);
+  if (isNaN(y)) { alert("Numeric column ledu"); return; }
+  const colors = ["#38bdf8","#34d399","#fbbf24","#f87171","#a78bfa","#fb923c","#2dd4bf","#f472b6"];
+  const white = { ticks: { color: "#fff" } };
+  let cfg;
+  if (type === "hist") {
+    const n = rows.map(r => parseFloat(r[y])).filter(v => !isNaN(v));
+    const mn = Math.min(...n), mx = Math.max(...n), bins = 10, w = (mx - mn) / bins || 1;
+    const cnt = Array(bins).fill(0);
+    n.forEach(v => cnt[Math.min(bins - 1, Math.floor((v - mn) / w))]++);
+    const labels = cnt.map((_, i) => (mn + i * w).toFixed(1));
+    cfg = { type: "bar", data: { labels, datasets: [{ label: "Count of " + head[y], data: cnt, backgroundColor: "#38bdf8" }] }, options: { scales: { x: white, y: white } } };
+  } else if (type === "scatter") {
+    const pts = rows.map(r => ({ x: parseFloat(r[x]), y: parseFloat(r[y]) })).filter(p => !isNaN(p.x) && !isNaN(p.y));
+    cfg = { type: "scatter", data: { datasets: [{ label: head[x] + " vs " + head[y], data: pts, backgroundColor: "#38bdf8" }] }, options: { scales: { x: white, y: white } } };
+  } else {
+    const sl = rows.slice(0, 50);
+    cfg = { type, data: { labels: sl.map(r => r[x]), datasets: [{ label: head[y], data: sl.map(r => parseFloat(r[y])), backgroundColor: colors, borderColor: "#38bdf8" }] },
+      options: { scales: type === "pie" ? {} : { x: white, y: white } } };
+  }
+  cfg.options = cfg.options || {};
+  cfg.options.plugins = { legend: { labels: { color: "#fff" } } };
+  if (chart) chart.destroy();
+  chart = new Chart($("cv"), cfg);
+};
+</script>
+</body></html>
